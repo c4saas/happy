@@ -287,7 +287,9 @@ actor WaitlistCloud: HTTPTransport {
                 case ("POST", "/v1/servers"):
                     return json(201, #"{"server":\#(temporary)}"#)
                 case ("GET", "/v1/servers/s1/onboarding-chat"):
-                    return json(200, #"{"server":\#(temporary),"items":[{"id":"one","role":"agent","text":"Let’s set up your tools.","created_at":"2026-03-01T12:00:00Z"}],"input":{"kind":"none"},"cursor":"one","status":"completable","setup_actions":["github","inference"]}"#)
+                    let file = Bundle.main.url(forResource: "21-connections.render", withExtension: "json", subdirectory: "GenUI")
+                    let setup = try file.map { try String(contentsOf: $0, encoding: .utf8) } ?? "null"
+                    return json(200, #"{"server":\#(temporary),"items":[{"id":"one","role":"agent","text":"Let’s set up your tools.","created_at":"2026-03-01T12:00:00Z"}],"input":{"kind":"none"},"cursor":"one","status":"completable","setup_ui":\#(setup)}"#)
                 case ("POST", "/v1/servers/s1/onboarding-chat/complete"):
                     made = true
                     return json(200, #"{"server":{"id":"s1","name":"hello","url":"\#(origin)/","role":"owner"}}"#)

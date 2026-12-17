@@ -93,6 +93,7 @@ struct GenUIRuns: Equatable, Sendable {
     /// A form to open the secret actions in.
     var forms: Bool
     var messageOnly = false
+    var connectionsOnly = false
     /// A tool call's form whose server takes answers (`capabilities.forms`):
     /// its `submit` elements send. Whether the form is still open is the
     /// form's to say when one is pressed.
@@ -108,6 +109,7 @@ struct GenUIRuns: Equatable, Sendable {
     static let reporting = GenUIRuns(host: GenUIHost(server: .happyAgent, origin: true, secretActions: true, plugins: true), sends: true, forms: true)
 
     func callAsFunction(_ action: GenUIAction) -> Bool {
+        if connectionsOnly { return GenUIConnection.allCases.contains { $0.action == action } }
         if case .submit = action { return submits }
         if messageOnly && !GenUIMessage.enables(action) { return false }
         guard host.enables(action) else { return false }
@@ -489,7 +491,7 @@ final class GenUINodeBuilder {
             node.addChild(content)
         }
         let action = press.action.flatMap { runs($0) ? $0 : nil }
-        node.accessibility = Accessibility(label: press.label, role: action == nil ? .none : .button, isElement: true)
+        node.accessibility = Accessibility(label: press.label, role: action == nil ? .none : .button, isElement: press.connection == nil)
         guard let action else { return node }
         let key = placed.key
         let group = press.group

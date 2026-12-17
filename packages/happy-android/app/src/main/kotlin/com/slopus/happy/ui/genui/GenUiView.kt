@@ -917,6 +917,16 @@ private fun PressView(key: String, e: Element.Press, modifier: Modifier) {
         m = m.clickable(enabled = state.enabled, role = Role.Button) { if (submit) scope.submit(key) else scope.activate(key, e.group, action) }
     }
     if (!state.enabled && !state.chosen) m = m.alpha(0.4f)
+    e.connection?.let { connection ->
+        val github = connection == com.slopus.happy.genui.GenUiConnection.GitHub
+        // The canonical press owns the whole hit area and the normal result/permission checks.
+        Box(m.testTag(if (github) "chat.setup.github" else "chat.setup.inference").alpha(if (action == null) 0.5f else 1f)) {
+            if (github) com.slopus.happy.ui.gates.GitHubCard(
+                com.slopus.happy.ui.gates.PluginRow("github", "github", "GitHub", false, result == GenUiMark.Done), inline = true, onConnect = {},
+            ) else com.slopus.happy.ui.gates.AiProviderRow(null, 0, onOpen = {})
+        }
+        return
+    }
     CompositionLocalProvider(LocalTappable provides (action != null)) {
         if (result == GenUiMark.Failed) {
             Box(m) {

@@ -1,12 +1,15 @@
 import XCTest
+import HappyWire
 @testable import HappyCore
 
 final class InterviewTests: XCTestCase {
     private func read(_ status: String, role: String = "agent") throws -> OnboardingChatRead {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "21-connections.render", withExtension: "json", subdirectory: "Fixtures/GenUI"))
+        let document = try String(contentsOf: url, encoding: .utf8)
         let body = #"""
         {"status":"\#(status)","items":[{"role":"\#(role)","id":"turn","text":"[open](happy://settings)","created_at":"2026-01-01T00:00:00Z"}],
          "input":{"kind":"none"},"server":{"id":"server","name":"acme","role":"owner","url":""},"cursor":"next",
-         "setup_actions":["billing","github","github","https://example.com",{},"inference"]}
+         "setup_ui":\#(document)}
         """#
         return try JSONDecoder().decode(OnboardingChatRead.self, from: Data(body.utf8))
     }
@@ -14,16 +17,30 @@ final class InterviewTests: XCTestCase {
     func testOnlyFinalAgentTurnCanSuggestSetup() throws {
         var state = OnboardingChatState()
         state.apply(try read("waiting"))
-        XCTAssertTrue(state.setupActions.isEmpty)
+        XCTAssertNil(state.setupUI)
         state.apply(try read("completable"))
-        XCTAssertEqual(state.setupActions, [.github, .inference])
+        XCTAssertEqual(state.setupUI?.connections, ["connection": .github, "connection-2": .inference])
         XCTAssertEqual(state.items.count, 1)
         state.apply(try read("completed"))
         XCTAssertTrue(state.completable)
-        XCTAssertTrue(state.setupActions.isEmpty)
+        XCTAssertNil(state.setupUI)
         var user = OnboardingChatState()
         user.apply(try read("completable", role: "user"))
-        XCTAssertTrue(user.setupActions.isEmpty)
+        XCTAssertNil(user.setupUI)
+    }
+
+    func testOnlyTypedConnectionPairsSurvive() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "21-connections.render", withExtension: "json", subdirectory: "Fixtures/GenUI"))
+        let document = try String(contentsOf: url, encoding: .utf8)
+        func stack(_ text: String) throws -> ConnectionStack? { try ConnectionStack(JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))) }
+        let cards = try XCTUnwrap(stack(document))
+        XCTAssertEqual(cards.document.elements.count, 3)
+        XCTAssertNil(try stack(document.replacingOccurrences(of: "connect_github", with: "connect_inference")))
+        XCTAssertNil(try stack(document.replacingOccurrences(of: "happy://settings/providers/add", with: "https://example.com")))
+        XCTAssertNil(try stack(document.replacingOccurrences(of: #""id": "github""#, with: #""id": "github", "extra": true"#)))
+        XCTAssertNil(try stack(document.replacingOccurrences(of: #""type": "open""#, with: #""type": "open", "extra": true"#)))
+        XCTAssertEqual(try stack(document.replacingOccurrences(of: "Connect GitHub", with: "Untrusted text")), cards)
+        XCTAssertNil(try stack(document.replacingOccurrences(of: "press", with: "submit")))
     }
 
     func testOnlyCreatorFlagShowsHistory() throws {

@@ -19,10 +19,12 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
     private var handedOff = false
     private(set) var offersBack = false
     private var choice: ChatSetup?
-    private let transcript = AgentChatUltraList()
+    private let surface = AgentChatSurface()
+    private var transcript: AgentChatUltraList { surface.list }
+    private var copied: String?
     private let planner = ChatPlanner(syntax: CodeSyntaxService())
-    private let header = HeaderScrimView()
-    private let scrim = HeaderScrimView(edge: .bottom)
+    private var header: HeaderScrimView { surface.top }
+    private var scrim: HeaderScrimView { surface.bottom }
     private let controls = UIView()
     private var buttons: [UIView] = []
     private var plans: [ChatRowPlan] = []
@@ -30,7 +32,7 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
     private var planned: ChatPlanner.Key?
     private var keyboard: ChatUltraKeyboard?
     private var motion: ChatUltraKeyboard.Change?
-    let card = AgentInputCardView(configuration: .init(placeholder: Words.placeholder, returnKey: .send))
+    var card: AgentInputCardView { surface.card }
 
     init(context: AppContext, api: any OnboardingChatAPI, store: OnboardingChatPendingStore = .standard) {
         self.context = context
@@ -56,6 +58,7 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
         super.viewDidLoad()
         followsTextSize()
         title = Words.team
+        surface.installTitle(Words.team, on: navigationItem)
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.hidesBackButton = !offersBack
         view.accessibilityIdentifier = "cloud-onboarding-chat"
@@ -190,7 +193,7 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
 
     private func finish(_ action: ChatSetup?) {
         guard let chat, !handedOff, !state.completing, state.completable else { return }
-        if let action, !state.setupActions.contains(action) { return }
+        if let action, state.setupUI?.connections.values.contains(action) != true { return }
         choice = action
         controls.isUserInteractionEnabled = false
         Task { await chat.complete() }
@@ -238,6 +241,10 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
         buttons.forEach { $0.removeFromSuperview() }
         buttons = []
         controls.isUserInteractionEnabled = !handedOff && !state.completing
+        let working = state.typing && history == nil && state.status != nil
+        surface.status(state.reconnecting ? .connecting : .online, activity: working ? .init(phase: .working, startedAt: nil) : nil, loaded: state.status != nil || state.problem != nil)
+        // Account chat does not report presence. Only show known worker and transport states.
+        if !working && !state.reconnecting && (state.status != nil || state.problem != nil) { surface.header.status = "" }
         if let problem = state.problem {
             note(Words.problem(problem), id: "cloud-chat-problem")
             if case .read = problem {
@@ -246,10 +253,9 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
                 }
             }
         } else if state.reconnecting { note(Words.reconnecting, id: "cloud-chat-reconnecting") }
-        else if state.typing { note(Words.typing, id: "cloud-chat-typing") }
         if case .text(let placeholder) = state.shownInput, history == nil {
             card.isHidden = false
-            card.configuration.placeholder = placeholder ?? Words.placeholder
+            card.configuration.placeholder = placeholder ?? Strings.Composer.reply(to: Words.team)
             if let text = state.returned, card.text.isEmpty { card.text = text }
             agentInputCardDidChangeText(card)
             note(Words.disclosure, id: "cloud-chat-disclosure")
@@ -265,10 +271,19 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
             }
         }
         if state.completable && history == nil {
-            for action in state.setupActions {
-                button(action == .github ? Words.github : Strings.CloudOnboarding.inferenceTitle, id: "cloud-chat-\(action.rawValue)") { [weak self] in self?.finish(action) }
+            if let stack = state.setupUI {
+                let block = GenUIBlockView()
+                block.interaction.onAction = { [weak self] key, action in
+                    guard let target = stack.connections[key], target.action == action else { return }
+                    self?.finish(target)
+                }
+                buttons.append(block)
             }
-            button(Words.complete, id: "cloud-chat-complete", primary: true) { [weak self] in self?.finish(nil) }
+            let complete = RoundButton(title: Words.complete, size: .normal, display: .inverted)
+            complete.accessibilityIdentifier = "cloud-chat-complete"
+            complete.isLoading = state.completing || handedOff
+            complete.onTap = { [weak self] in self?.finish(nil) }
+            buttons.append(complete)
         }
         buttons.forEach { controls.addSubview($0) }
         planned = nil
@@ -290,6 +305,7 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
         let size = view.bounds.size
         let safe = LayoutInsets(view.safeAreaInsets)
         let maxWidth = ContentWidth.maxWidth
+        surface.header.maxWidth = ChatTitleLayout.maxWidth(barWidth: size.width)
         let guide = view.keyboardLayoutGuide.layoutFrame.minY
         keyboard?.prepareLayout(guideTop: guide)
         let top = keyboard.flatMap { $0.isActive ? $0.keyboardTop(guideTop: guide) : nil } ?? guide
@@ -305,21 +321,27 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
         let width = layout.list.width
         let limit = OnboardingChatLayout.measure(width: width, maxContentWidth: maxWidth)
         let sizes = buttons.map { item in
+            if let block = item as? GenUIBlockView, let stack = state.setupUI {
+                let embed = GenUIMessageEmbed(agentId: nil, toolCallId: "setup", document: stack.document, width: limit, environment: traitCollection.textEnvironment)
+                var runs = GenUIRuns(host: GenUIHost(server: .happyAgent, origin: true, secretActions: false, plugins: true), sends: false)
+                runs.connectionsOnly = true
+                block.show(embed.planner, width: limit, identity: embed.identity, files: nil, runs: runs)
+                return CGSize(width: limit, height: embed.height)
+            }
             if let button = item as? RoundButton { return button.sizeThatFits(CGSize(width: min(limit, 280), height: .greatestFiniteMagnitude)) }
             return item.sizeThatFits(CGSize(width: limit, height: .greatestFiniteMagnitude))
         }
         let footer = OnboardingChatLayout(width: width, maxContentWidth: maxWidth, sizes: sizes)
         for (button, frame) in zip(buttons, footer.frames) { button.setLayoutFrame(frame) }
         transcript.footer = buttons.isEmpty ? nil : (controls, footer.height)
-        var key = ChatPlanner.Key(width: width, maxContentWidth: maxWidth, environment: traitCollection.textEnvironment)
-        key.people = ChatPeople(me: "me", showsAuthors: false, messaging: true, literal: true)
+        let key = ChatPlanner.Key(width: width, maxContentWidth: maxWidth, environment: traitCollection.textEnvironment)
         guard width > 0, planned != key else { return }
         planned = key
         planning?.cancel()
-        let (state, planner) = (state, planner)
+        let (state, planner, copied) = (state, planner, copied)
         planning = Task { [weak self] in
             let items = await Task.detached(priority: .userInitiated) { Self.messages(state) }.value
-            let plans = await planner.plans(items, key: key, copied: nil, opened: Set(items.map(\.id)))
+            let plans = await planner.plans(items, key: key, copied: copied, opened: Set(items.map(\.id)))
             guard let self, !Task.isCancelled else { return }
             transcript.apply(plans, animated: !self.plans.isEmpty)
             self.plans = plans
@@ -328,12 +350,12 @@ final class CloudOnboardingChatViewController: CloudFullscreenViewController, Cl
 
     nonisolated private static func messages(_ state: OnboardingChatState) -> [ChatItem] {
         var items = state.items.map { item in
-            ChatItem(id: "chat:" + item.id, role: .user, pieces: [.text(item.text)], delivery: .sent,
+            ChatItem(id: "chat:" + item.id, role: item.role == .agent ? .agent : .user, pieces: [.text(item.text)], delivery: .sent,
                      time: (try? Date(item.createdAt, strategy: .iso8601)).map { $0.timeIntervalSince1970 * 1000 },
-                     author: item.role == .user ? "me" : "team")
+                     author: nil)
         }
         if let pending = state.sending {
-            items.append(ChatItem(id: "pending:" + pending.replyTo, role: .user, pieces: [.text(pending.reply.text)], delivery: .sending, author: "me"))
+            items.append(ChatItem(id: "pending:" + pending.replyTo, role: .user, pieces: [.text(pending.reply.text)], delivery: .sending))
         }
         return items
     }
@@ -345,7 +367,14 @@ extension CloudOnboardingChatViewController: AgentChatTranscriptHost {
     func transcriptScrolled() {}
     func transcriptWillBeginDragging() {}
     func transcriptDidEndDragging() {}
-    func transcriptTapped(_ action: ChatRowAction) {}
+    func transcriptTapped(_ action: ChatRowAction) {
+        if case .copyMessage(let id, let text) = action {
+            UIPasteboard.general.string = text
+            copied = id
+            planned = nil
+            view.setNeedsLayout()
+        }
+    }
     func transcriptOpened(_ url: String) {}
     func transcriptHeld(_ action: ChatRowAction, in view: UIView, frame: CGRect, at point: CGPoint) {}
 }

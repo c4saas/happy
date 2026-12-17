@@ -56,7 +56,7 @@ class OnboardingChatFixturesActivity : ComponentActivity() {
         if (savedInstanceState == null) prefs.edit().clear().apply()
         setContent {
             HappyTheme {
-                val model = viewModel { OnboardingChatModel(FakeOnboardingChat(scene), FakeOnboardingChat.SERVER.id, PrefsPendingAnswers(prefs)) }
+                val model = viewModel { OnboardingChatModel(FakeOnboardingChat(scene, com.slopus.happy.genui.GenUi.parse(assets.open("genui/fixtures/21-connections.json").bufferedReader().use { it.readText() })), FakeOnboardingChat.SERVER.id, PrefsPendingAnswers(prefs)) }
                 LifecycleResumeEffect(model) {
                     model.show()
                     onPauseOrDispose { model.hide() }
@@ -84,7 +84,7 @@ class OnboardingChatFixturesActivity : ComponentActivity() {
 }
 
 /** The onboarding chat's API in memory, opening on [scene]: each read waits (up to its `wait`) for the next change, as the server's does. */
-internal class FakeOnboardingChat(private val scene: String) : OnboardingChatApi {
+internal class FakeOnboardingChat(private val scene: String, private val document: com.slopus.happy.genui.RenderDocument? = null) : OnboardingChatApi {
     private data class Chat(val status: ChatStatus, val items: List<ChatItem>, val input: ChatInput) {
         /** The agent item the input answers: the last one, while waiting. */
         val awaiting: String? get() = items.lastOrNull { it.role == ChatRole.Agent }?.id?.takeIf { status == ChatStatus.Waiting }
@@ -169,7 +169,7 @@ internal class FakeOnboardingChat(private val scene: String) : OnboardingChatApi
         server = SERVER,
         cursor = "${chat.items.size}/${chat.status.name}",
         awaiting = chat.awaiting,
-        setupActions = if (chat.status == ChatStatus.Completable) com.slopus.happy.connection.ChatSetup.entries else emptyList(),
+        setupUi = document.takeIf { chat.status == ChatStatus.Completable },
     )
 
     companion object {

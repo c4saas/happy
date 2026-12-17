@@ -255,6 +255,12 @@ fun ConversationScreen(
      * own agent is still archived. Null for no task's.
      */
     task: com.slopus.happy.agent.TaskAccess? = null,
+    /** Pre-workspace chats have no details page, work controls, attachments or commands. */
+    external: Boolean = false,
+    showsBack: Boolean = true,
+    showsComposer: Boolean = true,
+    placeholder: String = stringResource(R.string.session_input_placeholder),
+    footer: (@Composable () -> Unit)? = null,
 ) {
     RecomposeProbe.mark(ConversationScreenTags.PROBE_SCREEN)
     val colors = HappyTheme.colors
@@ -382,7 +388,7 @@ fun ConversationScreen(
     val phase = when {
         !state.loaded -> TranscriptPhase.Loading
         state.error != null && state.rows.isEmpty() -> TranscriptPhase.Failed
-        state.rows.isEmpty() -> TranscriptPhase.Empty
+        state.rows.isEmpty() && footer == null -> TranscriptPhase.Empty
         else -> TranscriptPhase.Rows
     }
     // The composer's words full screen (iOS ComposerEditorViewController): the caret it opened on,
@@ -418,7 +424,7 @@ fun ConversationScreen(
                     val linkWords = linkStatusWords(if (link == LinkState.Online && syncing) LinkState.Syncing else link)
                     val dot = when {
                         linkWords != null -> null
-                        state.activity == null -> colors.status.connected
+                        state.activity == null -> colors.status.connected.takeUnless { external }
                         state.activity == Activity.AwaitingAnswer -> SessionStatusColors.attention
                         else -> SessionStatusColors.thinking
                     }
@@ -433,21 +439,21 @@ fun ConversationScreen(
                             else -> ""
                         },
                         status = BarStatus(
-                            linkWords ?: working ?: stringResource(if (draft) R.string.pins_draft else R.string.status_online),
+                            linkWords ?: working ?: if (external) "" else stringResource(if (draft) R.string.pins_draft else R.string.status_online),
                             dot.takeUnless { draft && linkWords == null && working == null },
                             linkWords == null && state.activity != null,
                             shimmer = linkWords == null && running,
                             spins = linkWords != null,
                         ),
-                        onBack = actions.onBack,
+                        onBack = actions.onBack.takeIf { showsBack },
                         // The title opens the agent's page, as iOS's header capsule and Telegram's do.
-                        onDetails = actions.onDetails,
+                        onDetails = actions.onDetails.takeUnless { external },
                         shown = state.created,
                         running = running,
                         modifier = Modifier.liftBackdrop(lift, blur),
                     ) {
                         if (state.created) viewers()
-                        ConversationHeaderActions(state, actions, composes = roleCanCompose)
+                        if (!external) ConversationHeaderActions(state, actions, composes = roleCanCompose)
                     }
                 },
             ) { top ->
@@ -480,7 +486,7 @@ fun ConversationScreen(
                             } else {
                                 Box(Modifier.fillMaxSize())
                             }
-                            TranscriptPhase.Rows -> ConversationTranscript(shownRows, state.hasMore, state.loadingOlder, state.olderFailed, listState, bubble, rowActions, actions.onLoadOlder, top, dockHeight, glass, keyboard, flight, folds, place)
+                            TranscriptPhase.Rows -> ConversationTranscript(shownRows, state.hasMore, state.loadingOlder, state.olderFailed, listState, bubble, rowActions, actions.onLoadOlder, top, dockHeight, glass, keyboard, flight, folds, place, footer = footer)
                         }
                     }
                     // New work: Task or Bot and a name under the kind's picture, centred between the bar and the
@@ -537,11 +543,13 @@ fun ConversationScreen(
                         // Its task's own say first: a task coming back takes words though its agent still reads archived.
                         val taskClosed = task?.writable == false
                         val canSend = state.canSend || (task?.writable == true && task.agentId == state.agent?.id && state.agent?.archived == true)
-                        if (canSend && roleCanSend && !taskClosed) {
+                        if (showsComposer && !external && canSend && roleCanSend && !taskClosed) {
                             // Over the transcript, in the pill's width and 8 above it (the composer's own margin under it).
                             ComposerSuggestionDock(autocomplete, backdrop = glass)
                         }
-                        if ((state.created && !canSend) || !roleCanSend || taskClosed) {
+                        if (!showsComposer) {
+                            // The server is waiting for an option or the transcript is read-only.
+                        } else if ((state.created && !canSend) || !roleCanSend || taskClosed) {
                             Text(
                                 stringResource(
                                     when {
@@ -599,6 +607,9 @@ fun ConversationScreen(
                                 modifier = Modifier.contentMaxWidth(LocalWindowLayout.current),
                                 backdrop = glass,
                                 opensAttach = opensAttach,
+                                showAttach = !external,
+                                pictures = if (external) null else com.slopus.happy.ui.attachments.rememberComposerImages(enabled = true),
+                                placeholder = placeholder,
                                 focusAsks = nameReturns,
                                 flight = flight,
                                 cursor = autocomplete.cursor,

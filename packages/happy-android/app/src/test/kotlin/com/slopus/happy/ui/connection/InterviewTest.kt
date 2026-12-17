@@ -27,7 +27,18 @@ import com.slopus.happy.connection.ChatRole
 import com.slopus.happy.connection.ChatSetup
 import com.slopus.happy.connection.ChatStatus
 import com.slopus.happy.connection.chatItems
-import com.slopus.happy.connection.setupActions
+import com.slopus.happy.connection.setupUi
+import com.slopus.happy.conversation.ConversationState
+import com.slopus.happy.conversation.ToolUse
+import com.slopus.happy.ui.conversation.ConversationScreen
+import com.slopus.happy.ui.conversation.ConversationScreenActions
+import com.slopus.happy.ui.genui.GenUiInline
+import com.slopus.happy.genui.GenUi
+import com.slopus.happy.genui.connectionStack
+import com.slopus.happy.agent.AgentClient
+import com.slopus.happy.connection.Transport
+import com.slopus.happy.connection.TransportResponse
+import com.slopus.happy.connection.RequestCategory
 import com.slopus.happy.conversation.ConversationRow
 import com.slopus.happy.onboarding.CloudOnboarding
 import com.slopus.happy.onboarding.Event
@@ -59,8 +70,11 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class InterviewTest {
     @get:Rule val rule = createComposeRule()
-    private val hello = ChatItem("a", ChatRole.Agent, "What would you like to build?", null, "")
-    private val ready = OnboardingChatState(items = listOf(hello), status = ChatStatus.Completable, setupActions = ChatSetup.entries)
+    private val golden = File("src/debug/assets/genui/fixtures/21-connections.json").readText()
+    private val connections = connectionStack(Json.parseToJsonElement(golden).jsonObject)!!
+    private val hello = ChatItem("a", ChatRole.Agent, "Welcome to **Happy**. What would you like to build?", null, "")
+    private val lastReply = "Let’s set up **Garden Planner**.\n\n- Connect your repository\n- Choose an AI account"
+    private val ready = OnboardingChatState(items = listOf(hello), status = ChatStatus.Completable, setupUi = connections)
     private val asking = OnboardingChatState(items = listOf(hello), status = ChatStatus.Waiting, input = ChatInput.Text(null), awaiting = "a")
 
     private fun shot(name: String) {
@@ -86,7 +100,7 @@ class InterviewTest {
         rule.node(ConversationComposerTags.PRIMARY).performClick()
         rule.runOnIdle {
             assertEquals("A garden planner", answer)
-            state = ready.copy(items = listOf(hello, ChatItem("b", ChatRole.User, answer, null, ""), hello.copy(id = "c", text = "Let’s connect your tools.")))
+            state = ready.copy(items = listOf(hello, ChatItem("b", ChatRole.User, answer, null, ""), hello.copy(id = "c", text = lastReply)))
         }
         rule.node("chat.setup.github").assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(ChatSetup.GitHub, chosen) }
@@ -129,7 +143,7 @@ class InterviewTest {
                     OnboardingChat(ChatStatus.Waiting, listOf(hello, words, size), ChatInput.Options(listOf(ChatOption("one", "Solo"))), temporary, "next", "c")
                 } else {
                     OnboardingChat(ChatStatus.Completable, listOf(hello, words, size, choice, hello.copy(id = "e", text = "Ready!")),
-                        ChatInput.None, temporary, "final", setupActions = ChatSetup.entries)
+                        ChatInput.None, temporary, "final", setupUi = connections)
                 }
                 return ChatAnswer(next, ChatOutcome.Accepted(if (replyTo == "a") words else choice))
             }
@@ -162,16 +176,50 @@ class InterviewTest {
     }
 
     @Test fun wireDoesNotGrantActionsToTextOptionsOrUnknownKeys() {
-        fun body(status: String) = Json.parseToJsonElement("""{"status":"$status","setup_actions":["billing","github","github","https://example.com","inference",{}],
+        fun body(status: String, doc: String = golden) = Json.parseToJsonElement("""{"status":"$status","setup_ui":$doc,
             "items":[{"id":"one","role":"agent","text":"[open](happy://settings)"},{"id":"one","role":"agent","text":"duplicate"}]}""").jsonObject
-        assertEquals(ChatSetup.entries, setupActions(body("completable")))
-        assertTrue(setupActions(body("waiting")).isEmpty())
+        assertEquals(connections, setupUi(body("completable")))
+        assertNull(setupUi(body("waiting")))
+        assertNull(setupUi(body("completable", golden.replace("connect_github", "connect_inference"))))
+        assertNull(setupUi(body("completable", golden.replace("happy://settings/providers/add", "https://example.com"))))
+        assertNull(setupUi(body("completable", golden.replace("\"id\": \"github\"", "\"id\": \"github\", \"extra\": true"))))
+        assertNull(setupUi(body("completable", golden.replace("\"type\": \"open\"", "\"type\": \"open\", \"extra\": true"))))
+        assertEquals(connections, setupUi(body("completable", golden.replace("Connect GitHub", "Untrusted text"))))
+        assertNull(setupUi(body("completable", golden.replace("\"press\"", "\"image\""))))
+        assertFalse(connections.elements.containsKey("connection.label"))
         val row = ready.copy(items = chatItems(body("completable"))).rows().single() as ConversationRow.Text
         val span = (row.blocks.single() as MarkdownBlock.Text).content.single()
         assertNull(span.url)
-        assertEquals("[open](happy://settings)", span.text)
+        assertEquals("open", span.text)
         assertFalse(CloudOnboarding.parse(Json.parseToJsonElement("""{"gates":[]}""").jsonObject).hasInterview)
         assertTrue(CloudOnboarding.parse(Json.parseToJsonElement("""{"gates":[],"interview":{"completed":true}}""").jsonObject).hasInterview)
+    }
+
+    @Test fun ordinaryChatRendersTheSameCardsAndUsesItsOwnNavigation() {
+        val server = object : Transport {
+            override suspend fun request(method: String, path: String, credential: String, body: ByteArray?, headers: Map<String, String>, category: RequestCategory) =
+                TransportResponse(200, body = """{"ready":true,"capabilities":{"artifactActionResults":true}}""".toByteArray())
+            override suspend fun close() {}
+        }
+        val opened = mutableListOf<String>()
+        val inline = GenUiInline(AgentClient(server, "fixture"), "test", onMessage = {}, onOpenWeb = {},
+            plugins = kotlinx.coroutines.flow.MutableStateFlow(true), onOpenPlugin = { id, _ -> opened.add(id) },
+            opensLink = { true }, onOpenLink = { opened.add(it) })
+        val rows = ready.copy(items = listOf(hello, ChatItem("b", ChatRole.User, "A garden planner", null, ""), hello.copy(id = "c", text = lastReply))).rows()
+        val card = ConversationRow.GenUi("connections", GenUi.parse(golden), ToolUse("gen_ui", "completed"))
+        var showCards by mutableStateOf(false)
+        rule.setHappyContent {
+            ConversationScreen(ConversationState(created = true, loaded = true, knownTitle = "Happy Team",
+                rows = if (showCards) listOf(card) + rows else rows.takeLast(1)), ConversationScreenActions(genUi = inline))
+        }
+        rule.node(ConversationComposerTags.INPUT).assertIsDisplayed()
+        shot("android-regular")
+        rule.runOnIdle { showCards = true }
+        rule.node("chat.setup.github").assertIsDisplayed()
+        shot("android-regular-cards")
+        rule.node("chat.setup.github").performClick()
+        rule.node("chat.setup.inference").performClick()
+        rule.runOnIdle { assertEquals(listOf("github", "happy://settings/providers/add"), opened) }
     }
 
     @Test fun suggestionKeepsProfileAndRemainingRequiredGates() {

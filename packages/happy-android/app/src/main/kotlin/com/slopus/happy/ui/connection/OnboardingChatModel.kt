@@ -68,7 +68,7 @@ data class OnboardingChatState(
     val completing: Boolean = false,
     /** Several tries in a row didn't reach the server: a quiet "Reconnecting…". */
     val reconnecting: Boolean = false,
-    val setupActions: List<ChatSetup> = emptyList(),
+    val setupUi: com.slopus.happy.genui.RenderDocument? = null,
 )
 
 /** What goes under the transcript now: nothing while an answer is on its way, the chat is completing, or something failed for good that isn't the answer's. */
@@ -218,7 +218,7 @@ class OnboardingChatModel(
             val items = state.items + (answer.items + listOfNotNull(accepted)).distinctBy { it.id }.filter { it.id !in known }
             // The answer on its way is in the transcript already (a read saw it before its response came): it is done.
             val pending = state.pending?.takeUnless { p -> answered(items, p.replyTo) }
-            state.copy(items = items, status = answer.status, input = answer.input, awaiting = answer.awaiting, pending = pending, setupActions = answer.setupActions)
+            state.copy(items = items, status = answer.status, input = answer.input, awaiting = answer.awaiting, pending = pending, setupUi = answer.setupUi.takeIf { answer.status == ChatStatus.Completable && items.lastOrNull()?.role == ChatRole.Agent })
         }
         if (state.value.pending == null) answers.clear(server)
     }
@@ -291,7 +291,7 @@ class OnboardingChatModel(
     fun complete(action: ChatSetup?, done: (CloudServer, ChatSetup?) -> Unit) {
         val current = state.value
         if (current.completing || current.status != ChatStatus.Completable && current.status != ChatStatus.Completed || current.pending != null) return
-        if (action != null && (action !in current.setupActions || current.items.lastOrNull()?.role != ChatRole.Agent)) return
+        if (action != null && (current.setupUi?.elements?.values?.none { (it as? com.slopus.happy.genui.Element.Press)?.connection == action } != false || current.items.lastOrNull()?.role != ChatRole.Agent)) return
         this.done = done
         target = action
         mutableState.update { it.copy(completing = true, problem = null) }

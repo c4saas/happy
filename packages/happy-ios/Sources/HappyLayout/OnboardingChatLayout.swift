@@ -22,3 +22,15 @@ public struct OnboardingChatLayout: Equatable, Sendable {
         max(0, min(width, maxContentWidth) - 32)
     }
 }
+
+/// The same card's compact header row in chat. A 40pt icon, 12pt gaps and the setup pill.
+public struct ConnectionRowLayout: Equatable, Sendable {
+    public static let height: CGFloat = 68
+    public let logo, title, button: CGRect
+    public init(width: CGFloat, buttonWidth: CGFloat) {
+        let w = min(max(0, width - 140), buttonWidth)
+        logo = CGRect(x: 12, y: 14, width: 40, height: 40)
+        button = CGRect(x: width - w - 12, y: 18, width: w, height: 32)
+        title = CGRect(x: 64, y: 14, width: max(0, button.minX - 76), height: 40)
+    }
+}

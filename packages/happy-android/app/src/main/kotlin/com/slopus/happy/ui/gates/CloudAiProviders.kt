@@ -325,23 +325,33 @@ internal fun AiProviderRows(providers: List<AiProvider>, accounts: (AiProvider) 
  * semibold) over its line (15/20, one line), then the pill or chevron.
  */
 @Composable
-private fun AiProviderRow(provider: AiProvider, accounts: Int, onOpen: () -> Unit) {
+internal fun AiProviderRow(provider: AiProvider?, accounts: Int, onOpen: () -> Unit) {
     val colors = HappyTheme.colors
-    val name = aiName(provider)
+    val name = if (provider == null) stringResource(R.string.cloud_onboarding_inference_title) else aiName(provider)
     val count = if (accounts > 0) pluralResource(R.plurals.cloud_ai_accounts, accounts, accounts) else null
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = AiProviderSpec.rowMinHeight)
             .clip(RoundedCornerShape(CloudSpec.rowRadius))
-            .background(colors.surface.copy(alpha = CloudSpec.SURFACE_ALPHA))
-            .clickable(role = Role.Button, onClick = onOpen)
+            .background(if (provider == null) colors.surfaceHigh else colors.surface.copy(alpha = CloudSpec.SURFACE_ALPHA))
+            .then(if (provider == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onOpen))
             .semantics { if (count != null) contentDescription = "$name, $count" }
             .padding(AiProviderSpec.rowPadding)
-            .testTag(AiProviderTags.row(provider)),
+            .then(if (provider == null) Modifier else Modifier.testTag(AiProviderTags.row(provider))),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (provider == null) {
+            // No vendor has been selected yet. Show the chooser’s own provider marks.
+            Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+                AiMark(AiProvider.ChatGpt, 32.dp, 9.dp, 22.dp)
+                AiMark(AiProvider.Claude, 32.dp, 9.dp, 22.dp)
+            }
+            Text(name, Modifier.weight(1f), style = happyTextStyle(fontSize = 17, lineHeight = 22, weight = FontWeight.SemiBold), color = colors.text)
+            Icon(Ionicon.ChevronForward, 16.dp, colors.textSecondary)
+            return@Row
+        }
         AiMark(provider)
         Column(Modifier.weight(1f)) {
             Text(name, style = happyTextStyle(fontSize = 17, lineHeight = 22, weight = FontWeight.SemiBold), color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

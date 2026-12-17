@@ -65,7 +65,7 @@ internal data class BarStatus(val text: String, val dot: Color?, val pulsing: Bo
 internal fun ConversationBar(
     title: String,
     status: BarStatus,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onDetails: (() -> Unit)? = null,
     detailsLabel: String = stringResource(R.string.conversation_details),
@@ -139,7 +139,7 @@ internal fun ConversationBar(
             }
         },
         navigationIcon = {
-            BackOrSidebarToggle {
+            if (onBack != null) BackOrSidebarToggle {
                 IconButton(onClick = onBack, modifier = Modifier.testTag(ConversationScreenTags.BACK)) {
                     Icon(MaterialSymbols.ArrowBack, stringResource(R.string.common_back))
                 }

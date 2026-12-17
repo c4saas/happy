@@ -5,6 +5,22 @@ import XCTest
 final class InterviewUITests: XCTestCase {
     override func setUp() { super.setUp(); continueAfterFailure = false; _ = skipsQuiescence }
 
+    func testTheSameAgentScreenAndConnectionsInAnOrdinaryChat() {
+        for (name, captureName) in [("interview-opening", "ios-regular"), ("21-connections", "ios-regular-cards")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-screen", "genuiChat", "-genuiExamples", name, "-genuiCount", "1", "-genuiDirect"]
+            app.launch()
+            let all = app.descendants(matching: .any)
+            let greeting = all.matching(NSPredicate(format: "label CONTAINS %@", "I’ll set up your server")).firstMatch
+            let target = name == "21-connections" ? all["cloud-chat-github"] : greeting
+            let present = target.waitForExistence(timeout: 15)
+            capture(captureName)
+            XCTAssertTrue(present)
+            if name == "21-connections" { XCTAssertTrue(all["cloud-chat-inference"].exists) }
+            app.terminate()
+        }
+    }
+
     func testGithubSuggestionCompletesConnectsThenOpensPluginsBeforeAI() {
         let app = XCUIApplication()
         app.launchArguments = ["-screen", "waitlistKeep", "-reset", "-letIn", "-interview", "-gates", "profile:done,inference,plugins"]

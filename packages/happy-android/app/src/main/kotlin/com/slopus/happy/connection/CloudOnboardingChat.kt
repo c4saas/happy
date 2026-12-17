@@ -19,18 +19,11 @@ enum class ChatStatus { Working, Waiting, Completable, Completed }
 
 enum class ChatRole { Agent, User }
 
-/** A suggestion for the first eligible gate after Complete. Never interpret text or option IDs as actions. */
-enum class ChatSetup(val wire: String, val gate: String) {
-    GitHub("github", "plugins"),
-    Inference("inference", "inference"),
-}
+typealias ChatSetup = com.slopus.happy.genui.GenUiConnection
 
-internal fun setupActions(body: JsonObject): List<ChatSetup> {
-    if (body.text("status") != "completable") return emptyList()
-    return (body["setup_actions"] as? JsonArray).orEmpty().mapNotNull { value ->
-        val key = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-        ChatSetup.entries.firstOrNull { it.wire == key }
-    }.distinct()
+internal fun setupUi(body: JsonObject): com.slopus.happy.genui.RenderDocument? {
+    if (body.text("status") != "completable") return null
+    return (body["setup_ui"] as? JsonObject)?.let { com.slopus.happy.genui.connectionStack(it) }
 }
 
 /** One message of the transcript. It never changes once sent. A user's from an option carries the option's id, with its label as [text]. */
@@ -58,7 +51,7 @@ data class OnboardingChat(
     val server: CloudServer,
     val cursor: String?,
     val awaiting: String? = null,
-    val setupActions: List<ChatSetup> = emptyList(),
+    val setupUi: com.slopus.happy.genui.RenderDocument? = null,
 )
 
 /** What became of an answer: [Accepted] as [item], or [Superseded], the agent having moved past what it answered. */
@@ -202,7 +195,7 @@ class CloudOnboardingChat(private val account: CloudAccount) : OnboardingChatApi
         }
         // Input matters only while waiting.
         val waiting = status == ChatStatus.Waiting
-        return OnboardingChat(status, items, if (waiting) input else ChatInput.None, server(body), body.text("cursor"), body.text("awaiting").takeIf { waiting }, setupActions(body))
+        return OnboardingChat(status, items, if (waiting) input else ChatInput.None, server(body), body.text("cursor"), body.text("awaiting").takeIf { waiting }, setupUi(body))
     }
 
     companion object {
