@@ -656,6 +656,8 @@ internal fun ConversationTranscript(
     place: TranscriptPlace?,
     modifier: Modifier = Modifier,
     ridesKeyboard: Boolean = true,
+    /** Optional controls immediately below the newest row, scrolling with it. */
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val nearOldest by remember {
         derivedStateOf {
@@ -673,7 +675,7 @@ internal fun ConversationTranscript(
     flight.atNewest = { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
     // Code blocks offer desktop's quiet copy icon here, not the relay chat's pill.
     CompositionLocalProvider(LocalRevealHost provides reveal, LocalSendFlight provides flight, LocalCodeCopy provides CodeCopy.Icon) {
-        TranscriptList(rows, loadingOlder, olderFailed, listState, bubble, actions, onLoadOlder, bar, dock, glass, keyboard, reveal, flight, folds, place, modifier, ridesKeyboard)
+        TranscriptList(rows, loadingOlder, olderFailed, listState, bubble, actions, onLoadOlder, bar, dock, glass, keyboard, reveal, flight, folds, place, modifier, ridesKeyboard, footer)
     }
 }
 
@@ -696,6 +698,7 @@ private fun TranscriptList(
     place: TranscriptPlace?,
     modifier: Modifier,
     ridesKeyboard: Boolean,
+    footer: (@Composable () -> Unit)?,
 ) {
     val density = LocalDensity.current
     place?.apply(rows, listState)
@@ -710,6 +713,7 @@ private fun TranscriptList(
         contentPadding = if (ridesKeyboard) remember(bar, dock, keyboard, density) { KeyboardPadding(bar, dock + 8.dp, keyboard, density) } else PaddingValues(top = bar, bottom = dock + 8.dp),
         modifier = modifier.fillMaxSize().then(if (ridesKeyboard) Modifier.aboveKeyboard(keyboard) else Modifier).glassSource(glass).graphicsLayer { translationY = reveal.lag() + motion.lift() }.testTag(ConversationScreenTags.LIST),
     ) {
+        if (footer != null) item(key = "conversation:footer") { footer() }
         items(rows, key = ConversationRow::key, contentType = { it::class }) { row ->
             val moves = when {
                 // Its words are on their way from the composer: it shows once they land.

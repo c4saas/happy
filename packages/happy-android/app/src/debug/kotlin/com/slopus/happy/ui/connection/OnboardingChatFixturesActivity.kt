@@ -68,12 +68,12 @@ class OnboardingChatFixturesActivity : ComponentActivity() {
                         model.send("Let's call it acme")
                     }
                 }
-                val done = { named: CloudServer -> Toast.makeText(this, "Completed: @${named.name}", Toast.LENGTH_LONG).show() }
+                val done = { named: CloudServer, _: com.slopus.happy.connection.ChatSetup? -> Toast.makeText(this, "Completed: @${named.name}", Toast.LENGTH_LONG).show() }
                 OnboardingChatScreen(
                     state = state,
                     onSend = model::send,
                     onPick = { model.pick(it.id, it.label) },
-                    onComplete = { model.complete(done) },
+                    onComplete = { model.complete(it, done) },
                     onRetry = { model.retry(done) },
                     onBack = ::finish,
                     canGoBack = intent.getBooleanExtra("back", false),
@@ -169,6 +169,7 @@ internal class FakeOnboardingChat(private val scene: String) : OnboardingChatApi
         server = SERVER,
         cursor = "${chat.items.size}/${chat.status.name}",
         awaiting = chat.awaiting,
+        setupActions = if (chat.status == ChatStatus.Completable) com.slopus.happy.connection.ChatSetup.entries else emptyList(),
     )
 
     companion object {

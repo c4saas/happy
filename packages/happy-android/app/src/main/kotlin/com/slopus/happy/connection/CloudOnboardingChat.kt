@@ -19,6 +19,20 @@ enum class ChatStatus { Working, Waiting, Completable, Completed }
 
 enum class ChatRole { Agent, User }
 
+/** A suggestion for the first eligible gate after Complete. Never interpret text or option IDs as actions. */
+enum class ChatSetup(val wire: String, val gate: String) {
+    GitHub("github", "plugins"),
+    Inference("inference", "inference"),
+}
+
+internal fun setupActions(body: JsonObject): List<ChatSetup> {
+    if (body.text("status") != "completable") return emptyList()
+    return (body["setup_actions"] as? JsonArray).orEmpty().mapNotNull { value ->
+        val key = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        ChatSetup.entries.firstOrNull { it.wire == key }
+    }.distinct()
+}
+
 /** One message of the transcript. It never changes once sent. A user's from an option carries the option's id, with its label as [text]. */
 data class ChatItem(val id: String, val role: ChatRole, val text: String, val optionId: String?, val createdAt: String)
 
@@ -44,6 +58,7 @@ data class OnboardingChat(
     val server: CloudServer,
     val cursor: String?,
     val awaiting: String? = null,
+    val setupActions: List<ChatSetup> = emptyList(),
 )
 
 /** What became of an answer: [Accepted] as [item], or [Superseded], the agent having moved past what it answered. */
@@ -172,7 +187,7 @@ class CloudOnboardingChat(private val account: CloudAccount) : OnboardingChatApi
             "completed" -> ChatStatus.Completed
             else -> throw CloudException(CloudException.Reason.Failed)
         }
-        val items = (body["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::item) }
+        val items = chatItems(body)
         val input = (body["input"] as? JsonObject).let { input ->
             when (input.text("kind")) {
                 "text" -> ChatInput.Text(input.text("placeholder")?.takeIf { it.isNotBlank() })
@@ -187,22 +202,8 @@ class CloudOnboardingChat(private val account: CloudAccount) : OnboardingChatApi
         }
         // Input matters only while waiting.
         val waiting = status == ChatStatus.Waiting
-        return OnboardingChat(status, items, if (waiting) input else ChatInput.None, server(body), body.text("cursor"), body.text("awaiting").takeIf { waiting })
+        return OnboardingChat(status, items, if (waiting) input else ChatInput.None, server(body), body.text("cursor"), body.text("awaiting").takeIf { waiting }, setupActions(body))
     }
-
-    private fun item(item: JsonObject): ChatItem? = ChatItem(
-        id = item.text("id") ?: return null,
-        role = when (item.text("role")) {
-            "agent" -> ChatRole.Agent
-            "user" -> ChatRole.User
-            else -> return null
-        },
-        text = item.text("text").orEmpty(),
-        optionId = item.text("option_id"),
-        createdAt = item.text("created_at").orEmpty(),
-    )
-
-    private fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
     companion object {
         /** The longest a read may wait, in seconds: the contract's, and under the API client's 30 s read timeout. */
@@ -210,3 +211,21 @@ class CloudOnboardingChat(private val account: CloudAccount) : OnboardingChatApi
         private val json = Json { ignoreUnknownKeys = true }
     }
 }
+
+/** The creator's read-only copy uses the same message format as the account API. */
+internal fun chatItems(body: JsonObject): List<ChatItem> =
+    (body["items"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::item) }.distinctBy { it.id }
+
+private fun item(item: JsonObject): ChatItem? = ChatItem(
+    id = item.text("id") ?: return null,
+    role = when (item.text("role")) {
+        "agent" -> ChatRole.Agent
+        "user" -> ChatRole.User
+        else -> return null
+    },
+    text = item.text("text").orEmpty(),
+    optionId = item.text("option_id"),
+    createdAt = item.text("created_at").orEmpty(),
+)
+
+private fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull

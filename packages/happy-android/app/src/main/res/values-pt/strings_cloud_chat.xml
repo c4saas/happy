@@ -15,4 +15,7 @@
     <string name="cloud_chat_gone">A conversa já passou dessa pergunta.</string>
     <string name="cloud_chat_too_long">Essa mensagem é longa demais.</string>
     <string name="cloud_chat_reconnecting">Reconectando…</string>
+    <string name="cloud_chat_external">Externos</string>
+    <string name="cloud_chat_github">Conectar o GitHub</string>
+    <string name="cloud_chat_disclosure">A equipe do Happy pode ler esta conversa. Seu Chief receberá um breve resumo após a configuração.</string>
 </resources>

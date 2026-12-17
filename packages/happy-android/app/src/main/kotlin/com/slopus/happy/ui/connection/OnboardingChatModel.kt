@@ -8,6 +8,7 @@ import com.slopus.happy.connection.ChatItem
 import com.slopus.happy.connection.ChatMessage
 import com.slopus.happy.connection.ChatOutcome
 import com.slopus.happy.connection.ChatRole
+import com.slopus.happy.connection.ChatSetup
 import com.slopus.happy.connection.ChatStatus
 import com.slopus.happy.connection.CloudException
 import com.slopus.happy.connection.CloudOnboardingChat
@@ -67,6 +68,7 @@ data class OnboardingChatState(
     val completing: Boolean = false,
     /** Several tries in a row didn't reach the server: a quiet "Reconnecting…". */
     val reconnecting: Boolean = false,
+    val setupActions: List<ChatSetup> = emptyList(),
 )
 
 /** What goes under the transcript now: nothing while an answer is on its way, the chat is completing, or something failed for good that isn't the answer's. */
@@ -138,7 +140,8 @@ class OnboardingChatModel(
     private var polling: Job? = null
     private var delivering: Job? = null
     private var completing: Job? = null
-    private var done: ((CloudServer) -> Unit)? = null
+    private var done: ((CloudServer, ChatSetup?) -> Unit)? = null
+    private var target: ChatSetup? = null
 
     /** On screen: reading starts, and an answer or Complete under way goes on. */
     fun show() {
@@ -215,7 +218,7 @@ class OnboardingChatModel(
             val items = state.items + (answer.items + listOfNotNull(accepted)).distinctBy { it.id }.filter { it.id !in known }
             // The answer on its way is in the transcript already (a read saw it before its response came): it is done.
             val pending = state.pending?.takeUnless { p -> answered(items, p.replyTo) }
-            state.copy(items = items, status = answer.status, input = answer.input, awaiting = answer.awaiting, pending = pending)
+            state.copy(items = items, status = answer.status, input = answer.input, awaiting = answer.awaiting, pending = pending, setupActions = answer.setupActions)
         }
         if (state.value.pending == null) answers.clear(server)
     }
@@ -285,9 +288,12 @@ class OnboardingChatModel(
     }
 
     /** Complete: [done] with the server under its real name, tried until the server answers. */
-    fun complete(done: (CloudServer) -> Unit) {
+    fun complete(action: ChatSetup?, done: (CloudServer, ChatSetup?) -> Unit) {
+        val current = state.value
+        if (current.completing || current.status != ChatStatus.Completable && current.status != ChatStatus.Completed || current.pending != null) return
+        if (action != null && (action !in current.setupActions || current.items.lastOrNull()?.role != ChatRole.Agent)) return
         this.done = done
-        if (state.value.completing) return
+        target = action
         mutableState.update { it.copy(completing = true, problem = null) }
         if (shown) completing = finish()
     }
@@ -301,17 +307,17 @@ class OnboardingChatModel(
             mutableState.update { it.copy(completing = false, problem = ChatProblem.Complete) }
             return@launch
         }
-        done?.invoke(named)
+        done?.invoke(named, target)
     }
 
     /** Try again, for a problem trying again can help. */
-    fun retry(done: (CloudServer) -> Unit) {
+    fun retry(done: (CloudServer, ChatSetup?) -> Unit) {
         when (state.value.problem) {
             ChatProblem.Read -> {
                 mutableState.update { it.copy(problem = null) }
                 poll()
             }
-            ChatProblem.Complete -> complete(done)
+            ChatProblem.Complete -> complete(target, done)
             else -> Unit
         }
     }
