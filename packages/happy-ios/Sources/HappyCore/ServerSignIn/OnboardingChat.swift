@@ -7,6 +7,12 @@ import Foundation
 // waits for. The connect flow (`CloudFlow`) knows only that the chat is
 // open and that it completed; everything here is the chat's own.
 
+/// A suggested first step. Only typed values from the completed turn can select a gate.
+public enum ChatSetup: String, Sendable, Equatable, CaseIterable {
+    case github, inference
+    var gate: String { self == .github ? "plugins" : "inference" }
+}
+
 /// One message of the transcript. It never changes once sent.
 public struct OnboardingChatItem: Codable, Equatable, Sendable, Identifiable {
     public enum Role: String, Codable, Equatable, Sendable { case agent, user }
@@ -105,11 +111,29 @@ public struct OnboardingChatRead: Decodable, Equatable, Sendable {
     public var server: CloudServer
     public var cursor: String
     public var answer: OnboardingChatAnswer?
+    private struct Suggestions: Decodable, Equatable, Sendable {
+        var values: [ChatSetup]
+        init(_ values: [ChatSetup]) { self.values = values }
+        init(from decoder: Decoder) throws {
+            let names = (try? [Lossy<String>](from: decoder)) ?? []
+            var seen: Set<ChatSetup> = []
+            values = names.compactMap { $0.value.flatMap(ChatSetup.init(rawValue:)) }.filter { seen.insert($0).inserted }
+        }
+    }
+    private var suggestions: Suggestions?
+    private enum CodingKeys: String, CodingKey {
+        case status, items, input, awaiting, server, cursor, answer, suggestions = "setup_actions"
+    }
+    public var setupActions: [ChatSetup] {
+        guard status == .completable else { return [] }
+        return suggestions?.values ?? []
+    }
 
     public init(status: OnboardingChatStatus, items: [OnboardingChatItem], input: OnboardingChatInput, awaiting: String?, server: CloudServer,
-                cursor: String, answer: OnboardingChatAnswer? = nil) {
+                cursor: String, answer: OnboardingChatAnswer? = nil, setupActions: [ChatSetup] = []) {
         self.status = status; self.items = items; self.input = input; self.awaiting = awaiting; self.server = server; self.cursor = cursor
         self.answer = answer
+        suggestions = setupActions.isEmpty ? nil : Suggestions(setupActions)
     }
 }
 
@@ -301,6 +325,7 @@ public struct OnboardingChatState: Equatable, Sendable {
     }
 
     public var items: [OnboardingChatItem] = []
+    public var setupActions: [ChatSetup] = []
     /// nil until the first read answers.
     public var status: OnboardingChatStatus?
     public var input: OnboardingChatInput = .none
@@ -347,6 +372,7 @@ public struct OnboardingChatState: Equatable, Sendable {
         for item in read.items where known.insert(item.id).inserted { items.append(item) }
         if let item = read.answer?.item, known.insert(item.id).inserted { items.append(item) }
         status = read.status
+        setupActions = items.last?.role == .agent ? read.setupActions : []
         input = read.status == .waiting ? read.input : .none
         let asking = read.status == .waiting ? read.awaiting : nil
         // A send refused for good is said until the agent asks something else.

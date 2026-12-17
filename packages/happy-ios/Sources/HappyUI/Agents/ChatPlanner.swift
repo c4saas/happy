@@ -18,6 +18,8 @@ struct ChatPeople: Equatable, Sendable {
     /// them marked as it is planned (`ChatPlanner.runs`). Either way every
     /// bubble is the people bubble (`MessageLayout.Bubbles.messaging`).
     var messaging = false
+    /// External onboarding messages are words only, even if they contain Happy links.
+    var literal = false
 
     func name(_ userId: String?) -> String {
         guard let userId else { return "" }
@@ -290,7 +292,7 @@ actor ChatPlanner {
             }
             let written = ([text] + named).filter { !$0.isEmpty }.joined(separator: "\n\n")
             // Its links read as desktop's: under what they name now.
-            var segments = text.isEmpty ? [] : HappyReferences.segments(item.text, instanceId: key.references.instanceId, server: key.references.server, view: key.references.view)
+            var segments: [HappyReferences.PlainSegment] = key.people?.literal == true ? [.text(text)] : text.isEmpty ? [] : HappyReferences.segments(item.text, instanceId: key.references.instanceId, server: key.references.server, view: key.references.view)
             if !named.isEmpty { segments.append(.text((text.isEmpty ? "" : "\n\n") + named.joined(separator: "\n\n"))) }
             // In a channel or a team's conversation another person's message is at the left on the
             // quieter bubble, as Telegram draws a group's: their name

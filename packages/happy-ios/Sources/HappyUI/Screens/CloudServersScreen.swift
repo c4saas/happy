@@ -2498,10 +2498,10 @@ public enum CloudScreensPreview {
                 Task { @MainActor in
                     for _ in 0..<100 {
                         try? await Task.sleep(for: .milliseconds(100))
-                        guard let chat = navigation.topViewController as? CloudOnboardingChatViewController, chat.text.superview?.alpha == 1 else { continue }
+                        guard let chat = navigation.topViewController as? CloudOnboardingChatViewController, !chat.card.isHidden else { continue }
                         try? await Task.sleep(for: .milliseconds(600))
-                        chat.text.text = scene == .invalid ? "Acme!!" : "Acme"
-                        _ = chat.textFieldShouldReturn(chat.text)
+                        chat.card.text = scene == .invalid ? "Acme!!" : "Acme"
+                        chat.agentInputCardDidPressSend(chat.card)
                         return
                     }
                 }

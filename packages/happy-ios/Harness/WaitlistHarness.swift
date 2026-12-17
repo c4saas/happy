@@ -47,7 +47,7 @@ final class WaitlistHarness {
         let cloud = WaitlistCloud(active: arguments.contains("-letIn"))
         // `-gates`: the server's onboarding, as the cluster harness takes it
         // (`profile:done,avatar,mobileApp`): its next step opens once let in.
-        let daemon = ClusterServer(gates: arguments.firstIndex(of: "-gates").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil })
+        let daemon = ClusterServer(installed: !arguments.contains("-interview"), gates: arguments.firstIndex(of: "-gates").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil })
         // The already open account has finished onboarding. Only the newly
         // admitted server takes the steps provided by the fixture.
         let other = ClusterServer()
@@ -164,6 +164,16 @@ final class WaitlistHarness {
         // on the waitlist and has none, so the handle's form is its screen.
         let driver = CloudScreens.driver(for: context)
         driver.makeFlow = { try ServerSignInFlow.cloud($0, http: cloud, makeTransport: { _ in daemon }) }
+        if arguments.contains("-interview") {
+            // Use the app's shell so switching to the named account actually opens its gates.
+            let coordinator = AppCoordinator(window: window, context: context)
+            self.coordinator = coordinator
+            coordinator.start()
+            guard let phone = (window.rootViewController as? ShellViewController)?.phone else { return }
+            for _ in 0..<100 where phone.topViewController == nil { try? await Task.sleep(for: .milliseconds(50)) }
+            phone.pushViewController(driver.begin(), animated: false)
+            return
+        }
         let navigation = UINavigationController(rootViewController: StartViewController(context: context))
         navigation.pushViewController(driver.begin(), animated: false)
         AppCoordinator.applyAppearance(to: navigation.navigationBar)
@@ -267,6 +277,23 @@ actor WaitlistCloud: HTTPTransport {
         let origin = HappyCloud.server(named: "hello")
         if url.hasPrefix(HappyCloud.api) {
             accountsRequests += 1
+            // The same sign-in and workspace as the waitlist test, with the temporary
+            // server about to be named and both setup suggestions on its last turn.
+            if ProcessInfo.processInfo.arguments.contains("-interview") {
+                let temporary = #"{"id":"s1","name":"new-abcdefghijklmnopqrstuvwxyz","url":"","role":"owner","onboarding_chat_open":true}"#
+                switch (request.method, path) {
+                case ("GET", "/v1/servers") where !made:
+                    return json(200, #"{"servers":[],"server_waitlist":false,"onboarding_chat":true,"account":{"id":"a1","email":"alex@example.com"}}"#)
+                case ("POST", "/v1/servers"):
+                    return json(201, #"{"server":\#(temporary)}"#)
+                case ("GET", "/v1/servers/s1/onboarding-chat"):
+                    return json(200, #"{"server":\#(temporary),"items":[{"id":"one","role":"agent","text":"Let’s set up your tools.","created_at":"2026-03-01T12:00:00Z"}],"input":{"kind":"none"},"cursor":"one","status":"completable","setup_actions":["github","inference"]}"#)
+                case ("POST", "/v1/servers/s1/onboarding-chat/complete"):
+                    made = true
+                    return json(200, #"{"server":{"id":"s1","name":"hello","url":"\#(origin)/","role":"owner"}}"#)
+                default: break
+                }
+            }
             switch (request.method, path) {
             case ("GET", "/v1/me"): return json(200, #"{"account":{"id":"a1","email":"alex@example.com"}}"#)
             // The list, the waitlist's setting and the account, in one answer.

@@ -96,7 +96,8 @@ public actor OnboardingChatFake: OnboardingChatAPI {
 
     private func read(after: Int, answer: OnboardingChatAnswer? = nil) -> OnboardingChatRead {
         OnboardingChatRead(status: status, items: Array(items.dropFirst(after)), input: status == .waiting ? input : .none,
-                           awaiting: status == .waiting ? awaiting : nil, server: temporary, cursor: String(items.count), answer: answer)
+                           awaiting: status == .waiting ? awaiting : nil, server: temporary, cursor: String(items.count), answer: answer,
+                           setupActions: status == .completable ? ChatSetup.allCases : [])
     }
 
     @discardableResult
