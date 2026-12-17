@@ -38,9 +38,9 @@ and save the backup key.
 ## Stop
 
 `systemctl --user stop happy-daemon` leaves running sessions alive.
-To end them too, before stopping:
+To end them too:
 
-    echo 1 > /sys/fs/cgroup$(systemctl --user show -p ControlGroup --value happy-daemon)/cgroup.kill
+    systemctl --user kill -s SIGKILL happy-daemon
 
 ## Upgrade from upstream
 
@@ -58,5 +58,6 @@ To end them too, before stopping:
 
 ## Push notifications
 
-The phone registers an Expo push token with this relay, which sends through Expo to
-Apple or Google. Alert text therefore passes through Expo. Not yet verified on a phone.
+The phone registers an Expo push token with this relay. The relay, and sometimes the CLI
+itself, send alerts through Expo to Apple or Google, so alert text passes through Expo.
+Not yet verified on a phone.
