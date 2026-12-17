@@ -1,0 +1,26 @@
+[Unit]
+Description=Happy relay server (c4 fork), loopback only
+
+[Service]
+Type=simple
+WorkingDirectory=%h/repos/happy/packages/happy-server
+EnvironmentFile=%h/.config/happy-server/secret.env
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=3005
+Environment=METRICS_ENABLED=false
+Environment=DATA_DIR=%h/.local/share/happy-server
+# Your own HTTPS address goes in this untracked file as PUBLIC_URL=... and HAPPY_SERVER_URL=...
+EnvironmentFile=%h/.config/happy-server/url.env
+ExecStartPre=/usr/bin/node %h/repos/happy/node_modules/tsx/dist/cli.mjs sources/standalone.ts migrate
+ExecStart=/usr/bin/node %h/repos/happy/node_modules/tsx/dist/cli.mjs sources/standalone.ts serve
+Restart=on-failure
+RestartSec=5
+MemoryHigh=768M
+MemoryMax=1G
+CPUQuota=200%
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

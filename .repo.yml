@@ -1,0 +1,10 @@
+name: happy
+purpose: Our fork of Happy (MIT): phone app access to coding agents, with a self-hosted relay. Trial; not connected to other products.
+status: build
+class: product
+owner: austin
+remote: c4saas/happy
+default_branch: c4/main
+deploy: self-hosted relay, private network only
+reviewed: 2026-12-17
+card_version: 1

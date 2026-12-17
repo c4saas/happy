@@ -1,0 +1,27 @@
+[Unit]
+Description=Happy daemon (c4 fork): lets the phone start sessions on this computer
+After=happy-server.service
+Wants=happy-server.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+EnvironmentFile=%h/.config/happy-server/url.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=-/usr/bin/node %h/repos/happy/packages/happy-cli/dist/index.mjs daemon stop
+ExecStart=/usr/bin/node --no-warnings --no-deprecation %h/repos/happy/packages/happy-cli/dist/index.mjs daemon start-sync
+# always: after a rebuild the daemon respawns itself and exits 0.
+Restart=always
+RestartSec=10
+# Sessions the daemon spawns share this cgroup: cap them, and do not kill them on daemon restart.
+MemoryHigh=5G
+MemoryMax=6G
+OOMPolicy=continue
+TasksMax=2048
+CPUWeight=50
+IOWeight=50
+CPUQuota=800%
+KillMode=process
+
+[Install]
+WantedBy=default.target

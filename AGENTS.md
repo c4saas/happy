@@ -51,3 +51,10 @@ When the user says `sync to main` or `synt to main`, they mean:
    `git push origin HEAD:main`
 
 Do not force push for this workflow.
+
+## This fork (c4saas/happy)
+
+Fork of slopus/happy. `main` mirrors upstream; our changes live on `c4/main`.
+This repository is public: no hostnames, addresses or secrets in it.
+How we run it: [docs/c4/SELF-HOST.md](docs/c4/SELF-HOST.md).
+GitHub Actions is turned off on the fork on purpose.
